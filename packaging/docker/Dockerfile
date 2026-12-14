@@ -16,25 +16,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-FROM rockylinux/rockylinux:10.3-minimal AS base
+# Both base images are built and tagged locally by basewarden (this project's
+# own catalogue) instead of being pulled from a container registry. The ARGs
+# must be declared before the first FROM to be usable by FROM; override them
+# to build against a different local Debian/golang base.
+ARG DEBIAN_BASE=basewarden-debian:basewarden
+ARG GOLANG_BASE=basewarden-golang:basewarden
 
-# It seems mirrorlist can be less reliable, just use original baseurl for package repo.
-RUN sed -i.bak 's/^#baseurl=/baseurl=/; s/^mirrorlist=/#mirrorlist=/' /etc/yum.repos.d/rocky.repo
-RUN microdnf install -y \
-    bind-utils \
+FROM ${DEBIAN_BASE} AS base
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    bind9-dnsutils \
     binutils \
+    ca-certificates \
     curl \
     gdb \
     hostname \
     jq \
     less \
-    libubsan \
+    libubsan1 \
     lsof \
     net-tools \
-    nmap-ncat \
-    perf \
+    ncat \
+    linux-perf \
     perl \
-    procps-ng \
+    procps \
     strace \
     sysstat \
     tar \
@@ -43,8 +50,9 @@ RUN microdnf install -y \
     traceroute \
     unzip \
     openssl \
-    vim-enhanced && \
-    microdnf clean all
+    vim && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tmp
 
@@ -59,9 +67,11 @@ RUN curl -Ls "https://github.com/krallin/tini/releases/download/v0.19.0/tini-$TA
 
 WORKDIR /
 
-# Check that glibc version in base image >= glibc in go-build image (unless CGO_ENABLED=0)
-
-FROM golang:1.26.11-bookworm AS go-build
+# The golang base is musl-based (Alpine) while the runtime base above is
+# glibc (Debian), so the binaries are built statically (CGO_ENABLED=0) to run
+# unchanged on the Debian base.
+FROM ${GOLANG_BASE} AS go-build
+ENV CGO_ENABLED=0
 COPY fdbkubernetesmonitor/ /fdbkubernetesmonitor
 WORKDIR /fdbkubernetesmonitor
 RUN go build -o /fdb-kubernetes-monitor *.go
@@ -155,11 +165,13 @@ ENTRYPOINT ["/usr/bin/fdb-kubernetes-monitor"]
 
 FROM foundationdb-base AS foundationdb-kubernetes-sidecar
 
-RUN microdnf -y install \
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
     python3 \
     python3-pip && \
-    microdnf clean all && \
-    python3 -m pip install watchdog==4.0.2
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/* && \
+    python3 -m pip install --break-system-packages watchdog==4.0.2
 
 WORKDIR /
 COPY entrypoint.bash sidecar.py /
@@ -223,10 +235,11 @@ ENTRYPOINT ["/usr/bin/mako"]
 
 FROM foundationdb-base AS ycsb
 
-RUN microdnf -y install \
-    java-21-openjdk java-21-openjdk-devel && \
-    microdnf clean all && \
-    rm -rf /var/cache/yum
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    openjdk-21-jdk-headless && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tmp
 RUN if [ "$TARGETARCH" = "amd64" ]; then \

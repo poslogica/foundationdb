@@ -22,6 +22,11 @@ FDB_VERSION=7.3.79
 docker build --build-arg FDB_VERSION=${FDB_VERSION} -t foundationdb:${FDB_VERSION} --target foundationdb ./packaging/docker
 ```
 
+The base images are not pulled from a registry: `basewarden-debian:basewarden`
+and `basewarden-golang:basewarden` are built and tagged locally by basewarden,
+so they have to exist in the local Docker daemon before the build (or point the
+`DEBIAN_BASE`/`GOLANG_BASE` build args at other local equivalents).
+
 If you want to build the `fdb-kubernetes-monitor` image (which includes fdb binaries too),
 you need to use the build-output directory, even if not using binaries from the build.
 (Just the cmake configure step is enough to set this up.)
